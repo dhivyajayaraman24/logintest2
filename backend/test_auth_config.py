@@ -68,7 +68,6 @@ def configure_auth(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         {"ALLOWED_ISSUERS": '["https://other.example.test"]'},
         {"CLIENT_ID": BLANK_INPUT},
         {"STORE_BINDING": BLANK_INPUT},
-        {"CLIENT_SECRET": None},
         {"CLIENT_SECRET": BLANK_INPUT},
         {
             "CLIENT_AUTH_METHOD": "private_key_jwt",
@@ -102,6 +101,18 @@ def test_preserves_nonblank_client_material(
     secret = load_auth_settings().client_secret
     if secret is None or secret.get_secret_value() != material:
         raise AssertionError("Client material must be preserved unchanged.")
+
+
+def test_rejects_missing_client_material(
+    configure_auth: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reject secret-based client authentication without a secret."""
+    configure_auth()
+    monkeypatch.delenv("LOGIN_TEST_AUTH_CLIENT_SECRET")
+    with pytest.raises(
+        AuthConfigurationError, match="^Auth configuration unavailable[.]$"
+    ):
+        load_auth_settings()
 
 
 def test_hosted_binding_has_no_fallback(
