@@ -37,10 +37,11 @@ test('mounts the empty React shell in StrictMode', () => {
   }
 });
 
+/** 88aab01b795d488e9fc3026a22e4edcb TASK-002 AC-002: Verify same-origin proxy routes. */
 test.each([
   [undefined, 'http://127.0.0.1:8000'],
   ['http://127.0.0.1:9000', 'http://127.0.0.1:9000'],
-])('configures the development API proxy for target %s', (target, expected) => {
+])('proxies the development API and callback to %s', (target, expected) => {
   jestApi.replaceProperty(process, 'env', { ...process.env });
   if (target === undefined) {
     delete process.env.API_PROXY_TARGET;
@@ -49,7 +50,10 @@ test.each([
   }
 
   expect(configureVite({ command: 'serve', isPreview: false }).server.proxy)
-    .toEqual({ '^/api(?:/|\\?|$)': expected });
+    .toEqual({
+      '^/api(?:/|\\?|$)': expected,
+      '^/auth/callback(?:\\?|$)': expected,
+    });
 });
 
 test.each([

@@ -7,9 +7,11 @@ export default defineConfig(({ command, isPreview }) => {
   const config = { plugins: [react()] };
 
   if (command === 'serve' && !isPreview) {
+    const target = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8000';
     config.server = {
       proxy: {
-        '^/api(?:/|\\?|$)': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8000',
+        '^/api(?:/|\\?|$)': target,
+        '^/auth/callback(?:\\?|$)': target,
       },
     };
   }
