@@ -1,0 +1,24 @@
+{
+  "health_cases": [
+    {
+      "id": "backend-health",
+      "target": "backend",
+      "method": "GET",
+      "path": "/api/health",
+      "status": 200,
+      "body": {"status": "ok"}
+    },
+    {
+      "id": "frontend-health",
+      "target": "frontend",
+      "method": "GET",
+      "path": "/api/health",
+      "status": 200,
+      "body": {"status": "ok"}
+    }
+  ],
+  "scenarios": {
+    "FAC-001": ["backend-health"],
+    "FAC-002": ["frontend-health"]
+  }
+}
