@@ -1,164 +1,24 @@
 """Exercise auth routes and token validation with a local provider fixture."""
 
 import asyncio
-from base64 import b64decode, urlsafe_b64encode
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
-from secrets import token_urlsafe
-from time import time
-from urllib.parse import parse_qs, urlsplit
 
-import httpx2
 import pytest
-from httpx import ASGITransport, AsyncClient, Response
-from joserfc import jwt
-from joserfc.jwk import RSAKey
 
-from api.auth.config import AuthSettings
-from api.auth.oidc import OidcPolicy, OidcProvider
-from api.auth.routes import AuthRuntime, get_auth_runtime
 from api.auth.store import AuthStoreUnavailable, InMemoryAuthStore
-from api.main import create_app
-
-ISSUER = "https://identity.example"
-ORIGIN = "https://application.example"
-CALLBACK = "/auth/callback"
-CLIENT_ID = "employee-portal"
-CLAIM = "portal_access"
-GRANT = "portal:access"
-BEARER_SCHEME = "Bearer"
-ATTEMPT_COOKIE = "__Host-attempt"
-SESSION_COOKIE = "__Host-session"
-
-
-def _expect(condition: bool, message: str) -> None:
-    if not condition:
-        raise AssertionError(message)
-
-
-class _ProviderStub:
-    def __init__(self) -> None:
-        self.key = RSAKey.generate_key(2048, parameters={"kid": "test-key"})
-        self.client_secret = token_urlsafe(16)
-        self.authorization = {}
-        self.claim_overrides = {}
-        self.exchanges = 0
-        self.trusted_signature = True
-
-    def respond(self, request: httpx2.Request) -> httpx2.Response:
-        _expect(request.url.host == "identity.example", "Untrusted host used")
-        path = request.url.path
-        if path == "/.well-known/openid-configuration":
-            return httpx2.Response(200, json={
-                "issuer": ISSUER,
-                "authorization_endpoint": f"{ISSUER}/authorize",
-                "token_endpoint": f"{ISSUER}/token",
-                "jwks_uri": f"{ISSUER}/keys",
-                "id_token_signing_alg_values_supported": ["RS256"],
-            })
-        if path == "/keys":
-            _expect("authorization" not in request.headers, "Key request auth")
-            return httpx2.Response(200, json={"keys": [self.key.as_dict()]})
-        _expect(
-            path == "/token" and request.method == "POST", "Unexpected I/O",
-        )
-        self.exchanges += 1
-        auth = b64decode(request.headers["authorization"].split()[1]).decode()
-        _expect(
-            auth == f"{CLIENT_ID}:{self.client_secret}", "Wrong client auth",
-        )
-        body = parse_qs(request.content.decode())
-        verifier = body["code_verifier"][0]
-        challenge = urlsafe_b64encode(sha256(verifier.encode()).digest())
-        _expect(
-            body["grant_type"] == ["authorization_code"], "Wrong grant type",
-        )
-        _expect(body["redirect_uri"] == [ORIGIN + CALLBACK], "Wrong callback")
-        _expect(body["code"] == ["provider-code"], "Wrong code")
-        _expect(
-            challenge.rstrip(b"=").decode()
-            == self.authorization["code_challenge"][0], "PKCE mismatch",
-        )
-        claims = {
-            "iss": ISSUER, "aud": CLIENT_ID, "sub": "employee",
-            "exp": int(time()) + 60, "iat": int(time()),
-            "nonce": self.authorization["nonce"][0], CLAIM: [GRANT],
-        }
-        claims.update(self.claim_overrides)
-        signing_key = self.key
-        if not self.trusted_signature:
-            signing_key = RSAKey.generate_key()
-        signed = jwt.encode(
-            {"alg": "RS256", "kid": "test-key"}, claims, signing_key,
-        )
-        return httpx2.Response(200, json={
-            "id_token": signed, "token_type": BEARER_SCHEME,
-            "access_token": token_urlsafe(32),
-        })
-
-
-@asynccontextmanager
-async def _browser(store: InMemoryAuthStore, **app_options):
-    stub = _ProviderStub()
-    settings = AuthSettings(
-        environment="test", issuer=ISSUER, allowed_issuers=(ISSUER,),
-        client_id=CLIENT_ID, client_auth_method="client_secret_basic",
-        client_secret=stub.client_secret, callback_uri=ORIGIN + CALLBACK,
-        callback_profile="query", entitlement_claim=CLAIM,
-        entitlement_value=GRANT, attempt_lifetime_seconds=120,
-        session_lifetime_seconds=600, attempt_cookie_name=ATTEMPT_COOKIE,
-        session_cookie_name=SESSION_COOKIE, cookie_same_site="lax",
-        store_binding="memory",
-    )
-    provider = OidcProvider(
-        settings, OidcPolicy(id_token_algorithms=("RS256",)),
-        httpx2.MockTransport(stub.respond),
-    )
-    application = create_app(**app_options)
-
-    async def runtime() -> AuthRuntime:
-        return AuthRuntime(settings, store, provider)
-
-    application.dependency_overrides[get_auth_runtime] = runtime
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=application), base_url=ORIGIN,
-        ) as client:
-            yield client, stub
-    finally:
-        application.dependency_overrides.clear()
-
-
-async def _start(client: AsyncClient, stub: _ProviderStub) -> str:
-    response = await client.get(
-        "/api/auth/login", params={"return_to": "https://elsewhere.example"},
-        headers={"sec-fetch-mode": "navigate", "sec-fetch-dest": "document"},
-    )
-    location = urlsplit(response.headers["location"])
-    _expect(response.status_code == 303, "Unexpected start status")
-    _expect(response.headers["cache-control"] == "no-store", "Cached start")
-    _expect(location.hostname == "identity.example", "Wrong handoff host")
-    _expect(location.path == "/authorize", "Wrong handoff path")
-    query = parse_qs(location.query)
-    _expect(query["redirect_uri"] == [ORIGIN + CALLBACK], "Wrong redirect URI")
-    _expect(query["scope"] == ["openid"], "Wrong scope")
-    _expect(query["response_type"] == ["code"], "Wrong response type")
-    _expect(query["response_mode"] == ["query"], "Wrong response mode")
-    _expect(query["code_challenge_method"] == ["S256"], "Wrong PKCE method")
-    _expect("return_to" not in query, "Forwarded a browser destination")
-    _expect("code_verifier" not in query, "Exposed the PKCE verifier")
-    _expect(ATTEMPT_COOKIE in response.cookies, "No browser binding")
-    stub.authorization = query
-    return query["state"][0]
-
-
-def _retry_response(response: Response) -> None:
-    _expect(response.status_code == 303, "Wrong retry status")
-    _expect(response.headers["location"] == "/login?retry=1", "Wrong retry")
-    _expect(response.headers["cache-control"] == "no-store", "Cached retry")
-    _expect(SESSION_COOKIE not in response.cookies, "Unexpected session")
+from tests.support.oidc_stub import (
+    ATTEMPT_COOKIE,
+    CALLBACK,
+    CLAIM,
+    GRANT,
+    ISSUER,
+    SESSION_COOKIE,
+)
+from tests.support.oidc_stub import expect as _expect
+from tests.support.oidc_stub import expect_retry as _retry_response
+from tests.support.oidc_stub import open_browser as _browser
+from tests.support.oidc_stub import start_attempt as _start
 
 
 def test_hosted_handoff_and_valid_return() -> None:
