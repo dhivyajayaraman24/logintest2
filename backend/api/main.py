@@ -1,11 +1,13 @@
 """ASGI application entry point and process health route."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, status
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,13 +21,18 @@ from api.auth.store import (
     bind_auth_store,
 )
 from api.auth.telemetry import Outcome, configure_auth_logging, record_outcome
+from api.pages import pages_router
+
+_API_DIRECTORY = Path(__file__).resolve().parent
+_FRONTEND_DIST = _API_DIRECTORY.parents[1] / "frontend" / "dist"
 
 
 class ApiSettings(BaseSettings):
-    """Configure optional API documentation."""
+    """Configure API documentation and the private application home."""
 
     model_config = SettingsConfigDict(env_prefix="LOGIN_TEST_")
     enable_api_docs: bool = False
+    home_document: Path | None = None
 
 
 async def _expire_local_records(
@@ -38,6 +45,9 @@ async def _expire_local_records(
 
 def create_app(
     managed_store_factory: ManagedStoreFactory | None = None,
+    *,
+    frontend_dist: Path = _FRONTEND_DIST,
+    protected_pages: Mapping[str, Path] | None = None,
 ) -> FastAPI:
     """Build the API and bind auth independently of public health."""
     api_settings = ApiSettings()
@@ -88,13 +98,42 @@ def create_app(
         redirect_slashes=False,
     )
     application.state.auth_runtime = None
-    application.state.login_path = (
-        auth_settings.login_path if auth_settings else "/login"
+    login_path = auth_settings.login_path if auth_settings else "/login"
+    home_path = auth_settings.home_path if auth_settings else "/"
+    callback_path = (
+        auth_settings.callback_path if auth_settings else CALLBACK_PATH
     )
-    application.include_router(auth_router(
-        auth_settings.callback_path if auth_settings else CALLBACK_PATH,
-    ))
+    application.state.login_path = login_path
+    application.include_router(auth_router(callback_path))
     application.include_router(health_router)
+    documents: dict[str, Path | None] = {
+        home_path: api_settings.home_document, **(protected_pages or {}),
+    }
+    reserved_paths = {callback_path, "/api/auth/login", "/api/health"}
+    if api_settings.enable_api_docs:
+        reserved_paths.update({
+            "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json",
+        })
+    if reserved_paths.intersection({login_path, *documents}):
+        raise ValueError("Page paths must not overlap existing API routes.")
+    if login_path in documents:
+        raise ValueError("Login must not be registered as a protected page.")
+    public_directory = frontend_dist.resolve()
+    if any(
+        document is not None
+        and document.resolve().is_relative_to(public_directory)
+        for document in documents.values()
+    ):
+        raise ValueError("Protected documents must not be in the public build.")
+    application.include_router(pages_router(
+        login_path=login_path,
+        home_path=home_path,
+        login_document=frontend_dist / "index.html",
+        protected_pages=documents,
+    ))
+    assets = frontend_dist / "assets"
+    if assets.is_dir():
+        application.mount("/assets", StaticFiles(directory=assets))
     return application
 
 

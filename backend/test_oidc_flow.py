@@ -3,7 +3,9 @@
 import asyncio
 from base64 import b64decode, urlsafe_b64encode
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from secrets import token_urlsafe
 from time import time
 from urllib.parse import parse_qs, urlsplit
@@ -98,7 +100,7 @@ class _ProviderStub:
 
 
 @asynccontextmanager
-async def _browser(store: InMemoryAuthStore):
+async def _browser(store: InMemoryAuthStore, **app_options):
     stub = _ProviderStub()
     settings = AuthSettings(
         environment="test", issuer=ISSUER, allowed_issuers=(ISSUER,),
@@ -114,7 +116,7 @@ async def _browser(store: InMemoryAuthStore):
         settings, OidcPolicy(id_token_algorithms=("RS256",)),
         httpx2.MockTransport(stub.respond),
     )
-    application = create_app()
+    application = create_app(**app_options)
 
     async def runtime() -> AuthRuntime:
         return AuthRuntime(settings, store, provider)
@@ -277,3 +279,137 @@ def test_session_write_failure_issues_no_cookie() -> None:
             )
 
     asyncio.run(exercise())
+
+
+@pytest.fixture
+def page_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """Bind the fixture home through the deployment setting."""
+    dist = tmp_path / "dist"
+    assets = dist / "assets"
+    assets.mkdir(parents=True)
+    login_source = Path(__file__).resolve().parents[1] / "frontend/index.html"
+    (dist / "index.html").write_bytes(login_source.read_bytes())
+    (assets / "shell.js").write_text("export {};", encoding="utf-8")
+    home = tmp_path / "home.html"
+    home.write_text("<main>Private home</main>", encoding="utf-8")
+    monkeypatch.setenv("LOGIN_TEST_HOME_DOCUMENT", str(home))
+    other = tmp_path / "other.html"
+    other.write_text("<main>Private other page</main>", encoding="utf-8")
+    return {
+        "frontend_dist": dist,
+        "protected_pages": {"/other": other},
+    }
+
+
+def test_active_session_redirects_login_even_on_retry(page_options) -> None:
+    """FEAT-001 / TASK-003 / AC-004: Send active sessions to fixed home."""
+    async def exercise() -> None:
+        store = InMemoryAuthStore()
+        session = await store.create_session(
+            issuer=ISSUER, subject="employee", entitled=True,
+            expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        async with _browser(store, **page_options) as (client, stub):
+            client.cookies.set(SESSION_COOKIE, session.session_id)
+            for path in ("/login", "/login?retry=1&next=/other"):
+                response = await client.get(path)
+                _expect(response.status_code == 303, "Served login instead")
+                _expect(response.headers["location"] == "/", "Not fixed home")
+                _expect(response.headers["cache-control"] == "no-store", "Cached")
+            _expect(not stub.authorization, "Started provider automatically")
+
+    asyncio.run(exercise())
+
+
+def test_protected_navigation_then_eligible_sign_in(page_options) -> None:
+    """FEAT-001 / TASK-003 / AC-005: Guard pages and land at fixed home."""
+    async def exercise() -> None:
+        async with _browser(InMemoryAuthStore(), **page_options) as browser:
+            client, stub = browser
+            for path in ("/", "/other?next=/other"):
+                response = await client.get(path)
+                _expect(response.status_code == 303, "Served protected page")
+                _expect(response.headers["location"] == "/login", "Kept path")
+                _expect(not response.content, "Leaked protected document")
+                _expect(response.headers["cache-control"] == "no-store", "Cached")
+            for path in ("/index.html", "/home.html", "/missing"):
+                _expect((await client.get(path)).status_code == 404, "Fallback")
+            asset = await client.get("/assets/shell.js")
+            _expect(asset.status_code == 200, "Public asset unavailable")
+
+            marker = 'name="login-retry" content="1"'
+            for params, show_retry in (
+                ({"retry": "1", "message": "private-marker"}, True),
+                ({"retry": "01"}, False),
+                ({"retry": ["1", "1"]}, False),
+                ({"message": "private-marker", "next": "/other"}, False),
+            ):
+                login = await client.get("/login", params=params)
+                _expect(login.status_code == 200, "Login unavailable")
+                _expect((marker in login.text) == show_retry, "Wrong retry")
+                _expect("private-marker" not in login.text, "Echoed input")
+                _expect("/other" not in login.text, "Echoed destination")
+                _expect(login.headers["cache-control"] == "no-store", "Cached")
+                _expect("location" not in login.headers, "Redirected login")
+                _expect(not login.cookies, "Login created a cookie")
+
+            state = await _start(client, stub)
+            callback = await client.get(CALLBACK, params={
+                "state": state, "code": "provider-code", "next": "/other",
+            })
+            _expect(callback.headers["location"] == "/", "Resumed other page")
+            home = await client.get(callback.headers["location"])
+            _expect(home.status_code == 200, "Home unavailable after sign-in")
+            _expect("Private home" in home.text, "Wrong home document")
+            _expect(home.headers["cache-control"] == "no-store", "Cached")
+            other = await client.get("/other")
+            _expect("Private other page" in other.text, "Wrong other document")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "session_kind", ["unknown", "expired", "denied", "outage", "adapter_bug"],
+)
+def test_invalid_sessions_never_open_home(
+    page_options, session_kind, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """FEAT-001 / TASK-003 / AC-005: Reject unusable session records."""
+    class UnavailableStore(InMemoryAuthStore):
+        async def resolve_session(self, session_id):
+            if session_kind == "outage":
+                raise AuthStoreUnavailable("Synthetic lookup detail")
+            raise TypeError("Synthetic lookup detail")
+
+    async def exercise() -> None:
+        now = datetime.now(UTC)
+        store = (
+            UnavailableStore() if session_kind in {"outage", "adapter_bug"}
+            else InMemoryAuthStore(clock=lambda: now - timedelta(minutes=5))
+        )
+        session_id = token_urlsafe(32)
+        if session_kind in {"expired", "denied"}:
+            expiry_delta = -1 if session_kind == "expired" else 1
+            session = await store.create_session(
+                issuer=ISSUER, subject="employee",
+                entitled=session_kind != "denied",
+                expires_at=now + timedelta(minutes=expiry_delta),
+            )
+            session_id = session.session_id
+        async with _browser(store, **page_options) as (client, _):
+            client.cookies.set(SESSION_COOKIE, session_id)
+            response = await client.get("/")
+            _expect(response.status_code == 303, "Opened protected home")
+            _expect(response.headers["location"] == "/login", "Wrong redirect")
+            _expect(not response.content, "Leaked protected document")
+            _expect((await client.get("/login")).status_code == 200, "No login")
+
+    asyncio.run(exercise())
+    if session_kind == "outage":
+        _expect("session store unavailable" in caplog.text, "Missing warning")
+    if session_kind == "adapter_bug":
+        _expect(
+            "Unexpected application session store failure" in caplog.text,
+            "Missing adapter error",
+        )
+    _expect("Synthetic lookup detail" not in caplog.text, "Leaked details")

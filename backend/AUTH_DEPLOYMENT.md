@@ -1,5 +1,12 @@
 # Hosted sign-in deployment gates
 
+- **Application home (DEP-002):** Package or mount the approved application
+  home HTML outside the frontend build and any public asset tree. Set
+  `LOGIN_TEST_HOME_DOCUMENT` to its absolute path in the FastAPI environment.
+  FastAPI serves it at the configured home route only after resolving an
+  active session. Until the document is supplied, entitled requests to home
+  get an uncached 503 rather than a placeholder. Verify eligible sign-in
+  reaches the bound home and that the document is not publicly accessible.
 - **Managed store (ARC-OQ-003):** The `api.main:app` entry point has no approved
   store adapter yet. A binding name alone does not enable hosted sign-in: auth
   stays unavailable, redirects to the generic retry page, and does not fall

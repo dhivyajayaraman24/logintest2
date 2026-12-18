@@ -16,23 +16,32 @@ afterEach(() => {
   jestApi.restoreAllMocks();
 });
 
-test('mounts the empty React shell in StrictMode', () => {
+test.each([false, true])('mounts the login shell with retry=%s in StrictMode', (showRetry) => {
   const container = {};
   const render = jestApi.fn();
   const getElementById = jestApi.fn().mockReturnValue(container);
+  const querySelector = jestApi.fn().mockReturnValue(showRetry ? {} : null);
   createRoot.mockReturnValue({ render });
-  globalThis.document = { getElementById };
+  globalThis.document = { getElementById, querySelector };
 
   try {
-    require('./src/main.jsx');
+    jestApi.isolateModules(() => {
+      require('./src/main.jsx');
+    });
 
     expect(getElementById).toHaveBeenCalledWith('root');
+    expect(querySelector).toHaveBeenCalledWith('meta[name="login-retry"][content="1"]');
     expect(createRoot).toHaveBeenCalledWith(container);
     expect(render).toHaveBeenCalledTimes(1);
     const [[shell]] = render.mock.calls;
     expect(shell.type).toBe(StrictMode);
-    expect(renderToStaticMarkup(shell)).toBe('');
+    const markup = renderToStaticMarkup(shell);
+    expect(markup).toContain('<form action="/api/auth/login" method="get">');
+    expect(markup).toContain('>Sign in</button>');
+    expect(markup).not.toContain('<input');
+    expect(markup.includes('Sign-in did not complete. Please try again.')).toBe(showRetry);
   } finally {
+    createRoot.mockClear();
     delete globalThis.document;
   }
 });
