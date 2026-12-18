@@ -321,6 +321,36 @@ def test_active_session_redirects_login_even_on_retry(page_options) -> None:
     asyncio.run(exercise())
 
 
+def test_development_login_does_not_require_hosted_build(tmp_path: Path) -> None:
+    """88aab01b795d488e9fc3026a22e4edcb TASK-004 AC-006: Select dev view."""
+    async def exercise() -> None:
+        async with _browser(
+            InMemoryAuthStore(), frontend_dist=tmp_path / "not-built",
+        ) as (client, stub):
+            dev_headers = {"X-Login-Shell-Mode": "vite"}
+            for suffix, has_retry in (("", False), ("?retry=1", True)):
+                login = await client.get(f"/login{suffix}", headers=dev_headers)
+                _expect(login.status_code == 200, "Dev login unavailable")
+                _expect(
+                    login.headers.get("x-login-shell-fragment") == "1",
+                    "Dev fragment not identified",
+                )
+                _expect(
+                    login.text == (
+                        '<meta name="login-retry" content="1">'
+                        if has_retry else ""
+                    ),
+                    "Wrong development view",
+                )
+            hosted = await client.get("/login")
+            _expect(hosted.status_code == 503, "Missing build not detected")
+            private = await client.get("/", headers=dev_headers)
+            _expect(private.status_code == 303, "Served protected page")
+            _expect(not stub.authorization, "Started provider automatically")
+
+    asyncio.run(exercise())
+
+
 def test_protected_navigation_then_eligible_sign_in(page_options) -> None:
     """FEAT-001 / TASK-003 / AC-005: Guard pages and land at fixed home."""
     async def exercise() -> None:

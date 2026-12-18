@@ -31,15 +31,15 @@ def _unavailable_document() -> PlainTextResponse:
     )
 
 
-async def _document(path: Path | None, *, retry: bool = False) -> Response:
+async def _document(path: Path | None, *, head_fragment: str = "") -> Response:
     if path is None:
         return _unavailable_document()
     try:
         html = await run_in_threadpool(path.read_text, encoding="utf-8")
     except (OSError, UnicodeError):
         return _unavailable_document()
-    if retry:
-        html = html.replace("</head>", f"{_RETRY_MARKER}</head>", 1)
+    if head_fragment:
+        html = html.replace("</head>", f"{head_fragment}</head>", 1)
     return HTMLResponse(html, headers=_PAGE_HEADERS)
 
 
@@ -69,7 +69,13 @@ def pages_router(
         if session is not None:
             return _redirect(home_path)
         retry = request.query_params.getlist("retry") == ["1"]
-        return await _document(login_document, retry=retry)
+        head_fragment = _RETRY_MARKER if retry else ""
+        if request.headers.get("X-Login-Shell-Mode") == "vite":
+            return HTMLResponse(
+                head_fragment,
+                headers={**_PAGE_HEADERS, "X-Login-Shell-Fragment": "1"},
+            )
+        return await _document(login_document, head_fragment=head_fragment)
 
     for path, document in protected_pages.items():
         router.add_api_route(
