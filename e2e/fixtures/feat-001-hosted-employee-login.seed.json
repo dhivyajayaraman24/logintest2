@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "id": "credential-free-handoff",
+      "entry": "login",
+      "initial_session": "none",
+      "employee": "none",
+      "hosted_outcomes": []
+    },
+    {
+      "id": "granted-employee-sign-in",
+      "entry": "login",
+      "initial_session": "none",
+      "employee": "granted",
+      "hosted_outcomes": ["granted"]
+    },
+    {
+      "id": "employee-without-grant",
+      "entry": "login",
+      "initial_session": "none",
+      "employee": "denied",
+      "hosted_outcomes": ["denied"]
+    },
+    {
+      "id": "incomplete-sign-in-then-retry",
+      "entry": "login",
+      "initial_session": "none",
+      "employee": "granted",
+      "hosted_outcomes": ["incomplete", "granted"]
+    },
+    {
+      "id": "login-with-granted-session",
+      "entry": "login",
+      "initial_session": "active",
+      "employee": "granted",
+      "hosted_outcomes": ["granted"]
+    },
+    {
+      "id": "protected-page-before-granted-sign-in",
+      "entry": "protected_non_home",
+      "initial_session": "none",
+      "employee": "granted",
+      "hosted_outcomes": ["granted"]
+    }
+  ],
+  "scenarios": {
+    "FAC-001": ["credential-free-handoff"],
+    "FAC-002": ["granted-employee-sign-in"],
+    "FAC-003": ["employee-without-grant"],
+    "FAC-004": ["incomplete-sign-in-then-retry"],
+    "FAC-005": ["login-with-granted-session"],
+    "FAC-006": ["protected-page-before-granted-sign-in"]
+  }
+}
