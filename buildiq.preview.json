@@ -6,6 +6,10 @@
       "workdir": "backend",
       "entrypoint": "api.main:app",
       "healthPath": "/api/health"
+    },
+    {
+      "type": "react",
+      "workdir": "frontend"
     }
   ]
 }
