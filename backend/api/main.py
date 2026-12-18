@@ -24,7 +24,8 @@ from api.auth.telemetry import Outcome, configure_auth_logging, record_outcome
 from api.pages import pages_router
 
 _API_DIRECTORY = Path(__file__).resolve().parent
-_FRONTEND_DIST = _API_DIRECTORY.parents[1] / "frontend" / "dist"
+_FRONTEND_ROOT = _API_DIRECTORY.parents[1] / "frontend"
+_FRONTEND_DIST = _FRONTEND_ROOT / "dist"
 
 
 class ApiSettings(BaseSettings):
@@ -118,13 +119,16 @@ def create_app(
         raise ValueError("Page paths must not overlap existing API routes.")
     if login_path in documents:
         raise ValueError("Login must not be registered as a protected page.")
-    public_directory = frontend_dist.resolve()
+    public_directories = (_FRONTEND_ROOT.resolve(), frontend_dist.resolve())
     if any(
         document is not None
-        and document.resolve().is_relative_to(public_directory)
+        and any(
+            document.resolve().is_relative_to(directory)
+            for directory in public_directories
+        )
         for document in documents.values()
     ):
-        raise ValueError("Protected documents must not be in the public build.")
+        raise ValueError("Protected documents must be outside the frontend.")
     application.include_router(pages_router(
         login_path=login_path,
         home_path=home_path,

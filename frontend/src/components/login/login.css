@@ -1,0 +1,307 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.login-page {
+  --gutter: 1rem;
+  --heading-font: 'Cormorant Garamond', 'Palatino Linotype', Georgia, serif;
+  --background: #f3f6fa;
+  --surface: #fff;
+  --line: #d6e0eb;
+  --ink: #172741;
+  --muted: #465773;
+  --accent: #2054a7;
+  --accent-hover: #194587;
+  --action-ink: #fff;
+  --focus: #2054a7;
+  --tile: #f2f6fd;
+  --art: #eaf2fe;
+  --art-grid: #cadaef;
+  --art-line: #9ab7dd;
+  --retry-bg: #fff0f0;
+  --retry-ink: #872c34;
+  --retry-rule: #be4c59;
+  --shadow: 0 10px 30px rgb(28 55 91 / 7%);
+
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--background);
+  color: var(--ink);
+  color-scheme: light;
+  font: 1rem / 1.55 Lora, Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+
+.login-page[data-theme='dark'] {
+  --background: #101824;
+  --surface: #172235;
+  --line: #3b4d67;
+  --ink: #edf3ff;
+  --muted: #bfcee4;
+  --accent: #a9c9ff;
+  --accent-hover: #c1d9ff;
+  --action-ink: #142340;
+  --focus: #b6d1ff;
+  --tile: #202f48;
+  --art: #1b2b45;
+  --art-grid: #2e425f;
+  --art-line: #597ba8;
+  --retry-bg: #39242e;
+  --retry-ink: #ffc6ca;
+  --retry-rule: #ed8a93;
+  --shadow: 0 10px 30px rgb(0 0 0 / 20%);
+
+  color-scheme: dark;
+}
+
+.login-page p {
+  margin: 0;
+}
+
+.login-page svg {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.login-page :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.login-skip {
+  position: fixed;
+  z-index: 1;
+  inset: .75rem auto auto var(--gutter);
+  padding: .65rem 1rem;
+  transform: translateY(calc(-100% - 1rem));
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.login-skip:focus {
+  transform: none;
+}
+
+.login-wrap {
+  width: min(100% - 2 * var(--gutter), 75rem);
+  margin-inline: auto;
+}
+
+.login-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.login-header-inner,
+.login-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.login-header-inner {
+  padding-block: .625rem;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  font-weight: 700;
+}
+
+.login-brand svg {
+  color: var(--accent);
+}
+
+.login-theme,
+.login-lock {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--tile);
+  color: var(--accent);
+}
+
+.login-theme {
+  cursor: pointer;
+}
+
+.login-theme:hover {
+  border-color: var(--accent);
+}
+
+.login-main {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  padding-block: clamp(1.25rem, 5vw, 4rem);
+}
+
+.login-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.login-panel {
+  display: grid;
+  place-items: center;
+  padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.login-column {
+  width: min(100%, 23rem);
+  min-width: 0;
+}
+
+.login-column .login-eyebrow {
+  margin-top: 1.5rem;
+}
+
+.login-eyebrow {
+  color: var(--accent);
+  font: 700 .75rem / 1.4 Lora, Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+}
+
+.login-column h1 {
+  margin: .35rem 0 .65rem;
+  font: 600 clamp(2.25rem, 6vw, 3.35rem) / 1.02 var(--heading-font);
+  letter-spacing: -.035em;
+}
+
+.login-description,
+.login-helper {
+  color: var(--muted);
+}
+
+.login-retry {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  margin-top: 1.25rem;
+  padding: .7rem .8rem;
+  border-inline-start: 3px solid var(--retry-rule);
+  border-radius: 3px;
+  background: var(--retry-bg);
+  color: var(--retry-ink);
+  font-size: .875rem;
+}
+
+.login-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .625rem;
+  min-height: 44px;
+  margin-top: 1.5rem;
+  padding: .55rem .8rem;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--action-ink);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.login-action:hover {
+  background: var(--accent-hover);
+}
+
+.login-column .login-helper {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: .875rem;
+  text-align: center;
+}
+
+.login-artwork {
+  position: relative;
+  display: none;
+  place-items: center;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  background: var(--art);
+  background-image: repeating-linear-gradient(90deg, var(--art-grid) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(0deg, var(--art-grid) 0 1px, transparent 1px 32px);
+  background-position: center;
+}
+
+.login-artwork .login-arches {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--art-line);
+  stroke-width: 1;
+}
+
+.login-art-caption {
+  position: relative;
+  width: calc(100% - 4rem);
+  padding: 1.25rem;
+  background: radial-gradient(ellipse closest-side, var(--art) 70%, transparent 100%);
+  text-align: center;
+}
+
+.login-art-caption .login-art-shield {
+  width: 6rem;
+  height: auto;
+  margin: 0 auto 1.15rem;
+  color: var(--accent);
+  stroke-width: 2;
+}
+
+.login-art-title {
+  font: 600 clamp(1.65rem, 3.3vw, 2.65rem) / 1.2 var(--heading-font);
+}
+
+.login-footer {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.login-footer-inner {
+  flex-wrap: wrap;
+  padding-block: .875rem;
+}
+
+@media (min-width: 40rem) {
+  .login-page { --gutter: 1.5rem; }
+  .login-shell { min-height: 31rem; }
+}
+
+@media (min-width: 52rem) {
+  .login-shell { grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); }
+  .login-artwork { display: grid; }
+}
+
+@media (min-width: 64rem) {
+  .login-page { --gutter: 2rem; }
+}
