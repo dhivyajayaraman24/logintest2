@@ -11,7 +11,8 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@babel/plugin-syntax-jsx": "^7.29.17",
+    "@babel/plugin-transform-modules-commonjs": "^7.27.1",
+    "@babel/plugin-transform-react-jsx": "^7.27.1",
     "@eslint/js": "^9.39.0",
     "@jest/globals": "^30.0.0",
     "@vitejs/plugin-react": "^5.0.0",
@@ -25,7 +26,15 @@
   "jest": {
     "collectCoverageFrom": ["src/**/*.{js,jsx}", "vite.config.js"],
     "transform": {
-      "^.+\\.[jt]sx?$": ["babel-jest", { "plugins": ["@babel/plugin-syntax-jsx"] }]
+      "^.+\\.[jt]sx?$": [
+        "babel-jest",
+        {
+          "plugins": [
+            "@babel/plugin-transform-modules-commonjs",
+            ["@babel/plugin-transform-react-jsx", { "runtime": "automatic" }]
+          ]
+        }
+      ]
     }
   }
 }

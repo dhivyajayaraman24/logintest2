@@ -1,5 +1,6 @@
 fastapi>=0.115,<1
 pydantic>=2,<3
+# Backend environment settings, including the server-only auth policy.
 pydantic-settings>=2,<3
 uvicorn>=0.34,<1
 httpx>=0.28,<1
