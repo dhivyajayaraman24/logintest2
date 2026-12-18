@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "processes": [
+    {
+      "type": "fastapi",
+      "workdir": "backend",
+      "entrypoint": "api.main:app",
+      "healthPath": "/api/health"
+    },
+    {
+      "type": "react",
+      "workdir": "frontend"
+    }
+  ]
+}
